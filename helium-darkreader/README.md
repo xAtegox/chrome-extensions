@@ -236,3 +236,43 @@ src/
   background.js                theme refresh, cross-origin CSS fetch, context menu
   ui/                          popup + options page
 ```
+
+## Using it on your own setup
+
+Everything except the light/dark *decision* is self-contained. That decision is
+read from a small theme file, which on the original setup is a symlink:
+
+```
+~/.local/state/noctalia/browser-theme.conf   ← written by the Noctalia hook
+      │
+      └─ symlinked into this folder as  helium-darkreader/noctalia-theme.conf
+```
+
+Only the `mode` line is used — the palette lines are ignored, because the
+extension paints with its own neutral colours. All the file really needs is:
+
+```
+mode dark      # or:  mode light
+```
+
+You have three options, easiest first:
+
+1. **Drop in your own file.** Replace the `noctalia-theme.conf` symlink with a
+   real file containing a `mode` line, and update it however you like (a cron
+   job, a manual edit, a theme-tool hook). The extension re-reads it every
+   couple of seconds and follows it live.
+2. **Point the symlink at a file you already have.** If something on your
+   system writes which mode is active, symlink `noctalia-theme.conf` to it — as
+   long as it has a `mode dark` / `mode light` line (or, as a fallback, a
+   `background` colour the extension can judge the luminance of).
+3. **Turn Noctalia off.** In the options page, switch **Follow Noctalia** off.
+   Dark then darkens pages always, with **no external file at all** — an
+   ordinary always-on dark-mode extension. Pick this if you have no theme
+   system and simply want everything dark.
+
+The `~/.config/scripts/system/noctalia-browser-theme` script mentioned above is
+specific to the original setup; you only need it if you want option 1's
+automatic updates.
+
+If you still have the store **Dark Reader** installed, switch it off — two
+extensions fighting over the same pages will look worse than either alone.

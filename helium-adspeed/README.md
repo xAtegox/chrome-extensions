@@ -194,3 +194,21 @@ a second.
 | `background.js` | Per-tab **AD** badge and the state the popup reads |
 | `popup.html/.css/.js` | Settings UI |
 | `icons/` | fast-forward icon (16/48/128) |
+
+## Using it on your own setup
+
+AdSpeed needs **nothing outside the browser** — no theme file, no symlink and no
+helper script. Load the folder unpacked and it works. Everything you are likely
+to want to change is already in the popup: the master switch, ad speed, mute,
+skip clicking, timer speed-up, offer dismissal, and a per-site off switch.
+
+If a site's ads slip past it:
+
+- turn on **Disable on this site** in the popup for that one hostname;
+- turn on **Log detection to console** to see what it matched and why;
+- the selectors it looks for are grouped at the top of `content.js`, so a new or
+  changed site can be added without touching the logic below them.
+
+Two things it deliberately leaves to a blocklist (Helium ships uBlock Origin):
+**popunder / new-tab ads** (not media in the page, so there is nothing to speed
+up) and ads a site draws into its own canvas/EME pipeline.

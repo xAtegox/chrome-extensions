@@ -120,3 +120,30 @@ lock.
 | `popup.html/.css/.js` | Settings UI, themed from the Noctalia palette |
 | `noctalia-theme.conf` | Symlink → `~/.local/state/noctalia/browser-theme.conf`, read by the popup |
 | `icons/` | X icon (16/48/128) |
+
+## Using it on your own setup
+
+Both jobs need **nothing else installed**. Notification blocking uses the
+browser's own `contentSettings.notifications` switch, and cookie/consent banners
+are matched against a built-in platform table plus a generic overlay fallback.
+Neither depends on any file or script outside the extension.
+
+The only outside dependency is cosmetic: the popup fetches
+`noctalia-theme.conf` (a symlink in this folder) to paint itself with the
+desktop palette. If that file is missing, the popup uses its built-in colours —
+banner handling is unaffected.
+
+To theme the popup without Noctalia, replace the `noctalia-theme.conf` symlink
+with your own file containing any of these lines:
+
+```
+background         #1b1815
+foreground         #cbc8c4
+surface_container  #262220
+accent             #e0a458
+```
+
+If a banner is not being found, switch on **Log detection to console** in the
+popup, and use **On this site → Off** on any site where it guesses wrong. The
+consent-manager table is grouped near the top of `content.js` if you want to add
+a platform.

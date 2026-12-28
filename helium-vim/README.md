@@ -119,3 +119,25 @@ window jumps to the top.
 | `popup.html/.css/.js` | Settings UI, themed from the Noctalia palette |
 | `noctalia-theme.conf` | Symlink → `~/.local/state/noctalia/browser-theme.conf`, read by the popup |
 | `icons/` | down-chevron icon (16/48/128) |
+
+## Using it on your own setup
+
+The scrolling needs **nothing else installed** — load the folder unpacked and
+`j`/`k`/`h`/`l`/`d`/`u`/`gg`/`G` work. The only outside dependency is cosmetic:
+the popup fetches `noctalia-theme.conf` (a symlink in this folder) to paint
+itself with the desktop palette. If that file is missing, the popup just uses
+its built-in dark colours — the extension itself is unaffected.
+
+To theme the popup without Noctalia, replace the `noctalia-theme.conf` symlink
+with your own file containing any of these lines:
+
+```
+background         #191b1a
+foreground         #c9cbc8
+surface_container  #242725
+accent             #8fbf6f
+```
+
+On YouTube and other sites that bind `j`/`k`/`l` themselves, use **Disable on
+*youtube.com*** in the popup so the site's own shortcuts come back — no code
+change needed.
