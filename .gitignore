@@ -1,0 +1,21 @@
+# Packaged/built extension artifacts
+*.crx
+*.zip
+*.xpi
+
+# Signing keys (Chrome "Pack extension" produces a .pem private key)
+*.pem
+*.key
+
+# Editor/OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Logs
+*.log
