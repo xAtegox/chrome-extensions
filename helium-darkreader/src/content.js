@@ -54,17 +54,20 @@
         if (!loaded) return;
 
         const options = LD.resolveSite(settings, host);
-        const active = LD.isActive(options, theme);
 
-        /* Spoofing is what lets a site that ships its own dark theme use it,
-           instead of being recoloured by us. When the extension is off it is
-           removed entirely, and the main-world script falls back to the
+        /* What the desktop asks pages to be. "Follow Noctalia" off means pages
+           are always darkened, whatever Noctalia is doing; on it means they
+           follow the desktop in both directions. */
+        const target = options.followNoctalia ? theme : LD.FALLBACK_THEME;
+        const active = LD.isActive(options);
+
+        /* Spoofing is what lets a site that ships its own theme use the right
+           one, instead of being recoloured by us. When the extension is off it
+           is removed entirely, and the main-world script falls back to the
            browser's real preference. */
-        setModeAttribute(options.spoofColorScheme && options.enabled
-            ? (active ? 'dark' : 'light')
-            : null);
+        setModeAttribute(options.spoofColorScheme && active ? target.mode : null);
 
-        if (active) LD.Engine.apply(theme, options);
+        if (active) LD.Engine.apply(target, options);
         else LD.Engine.stop();
     }
 

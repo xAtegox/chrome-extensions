@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Dark",
   "version": "1.0.0",
-  "description": "Dark Reader-style dark mode for Helium, driven by Noctalia's light/dark theme.",
+  "description": "Dark Reader-style dark/light theming for Helium, driven by Noctalia's theme mode.",
 
   "minimum_chrome_version": "111",
 

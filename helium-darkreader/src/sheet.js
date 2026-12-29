@@ -66,6 +66,13 @@
             for (const element of fallbacks.values()) element.textContent = css;
         }
 
+        /* The currently installed text, so an engine can briefly suspend its
+           own stylesheet (to read the page's untouched colours) and put it
+           straight back, within one task. */
+        function getCss() {
+            return css;
+        }
+
         function destroy() {
             setCss('');
             for (const root of Array.from(fallbacks.keys())) release(root);
@@ -75,7 +82,7 @@
             }
         }
 
-        return { adopt, release, setCss, destroy };
+        return { adopt, release, setCss, getCss, destroy };
     };
 
     /* ── shared CSS fragments ─────────────────────────────────────────── */

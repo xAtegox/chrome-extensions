@@ -13,17 +13,14 @@
    filter, media ends up with only the brightness/contrast part of the filter,
    which is exactly what we want.
 
-   Pages that are already dark are left completely alone.
+   Pages that are already on the side the desktop wants are left completely
+   alone: a dark page on a dark desktop, a light one on a light desktop.
    ========================================================= */
 
 (function (LD) {
     'use strict';
 
     const INVERT = 'invert(1) hue-rotate(180deg)';
-
-    /* Luminance below which a page counts as already dark. Conservative on
-       purpose: a false positive here would leave a light page untouched. */
-    const ALREADY_DARK = 0.3;
 
     function cssFor(theme, options) {
         const page = [INVERT];
@@ -35,7 +32,7 @@
 
         const parts = [
             /* The background is pre-inverted so it comes back out as the
-               Noctalia surface rather than black. */
+               theme's surface rather than black or white. */
             'html{background-color:' + LD.preInvert(theme.background) + '!important;' +
             'filter:' + page.join(' ') + '!important;color-scheme:light!important}',
 
@@ -56,17 +53,10 @@
         return parts.join('\n');
     }
 
-    /* A page that already ships a dark theme would be turned light by the
-       invert, which is worse than doing nothing. */
-    function pageIsAlreadyDark() {
-        const element = document.body || document.documentElement;
-        if (!element) return false;
-
-        const colour = LD.parseAny(getComputedStyle(element).backgroundColor);
-        if (!colour || colour.a < 0.5) return false;
-
-        return LD.luminance(colour) < ALREADY_DARK;
-    }
+    /* Inverting a page flips it: a light page goes dark and a dark one goes
+       light. Which of the two we want is decided by the desktop's mode, and
+       the page-level check below keeps us from flipping a page that is already
+       where it should be. */
 
     function create() {
         let host = null;
@@ -77,16 +67,20 @@
         let timer = 0;
 
         function build() {
-            const dark = pageIsAlreadyDark();
+            /* A page is inverted only when it is on the other side of the
+               desktop: dark pages are inverted light, light pages inverted
+               dark, and a page already matching the desktop is left alone. */
+            const dark = LD.pageIsDark();
+            const invert = theme.mode === 'light' ? dark : !dark;
             const parts = [];
 
-            if (!dark) parts.push(cssFor(theme, options));
+            if (invert) parts.push(cssFor(theme, options));
 
-            /* Dimming still makes sense on a page that is dark on its own,
-               but it must not drag the invert back in with it. */
-            if (options.dimImages > 0) {
+            /* Dimming only makes sense on a page we darkened, but it must not
+               drag the invert back in with it. */
+            if (options.dimImages > 0 && theme.mode === 'dark') {
                 const amount = (1 - (options.dimImages / 100) * 0.55).toFixed(3);
-                const base = dark ? '' : INVERT + ' ';
+                const base = invert ? INVERT + ' ' : '';
                 parts.push('html img,html video,html picture{filter:' + base +
                     'brightness(' + amount + ')!important}');
             }

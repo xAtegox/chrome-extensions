@@ -12,7 +12,7 @@
         <header>
             <h1>Dark</h1>
             <p class="sub">
-                Dark Reader-style darkening for Helium, driven by Noctalia's light/dark theme.
+                Dark Reader-style theming for Helium, driven by Noctalia's light/dark theme.
             </p>
         </header>
 
@@ -48,7 +48,7 @@
 
             <label class="row">
                 <span>
-                    <strong>Darken pages</strong>
+                    <strong>Theme pages</strong>
                     <em>Master switch.</em>
                 </span>
                 <input type="checkbox" id="enabled" class="switch">
@@ -57,7 +57,7 @@
             <label class="row">
                 <span>
                     <strong>Follow Noctalia</strong>
-                    <em>Only darken while the desktop is in dark mode. Turn this off to keep pages dark even on a light desktop.</em>
+                    <em>Match pages to the desktop: darken light pages in dark mode, lighten dark pages in light mode. Turn this off to always darken, whatever the desktop is doing.</em>
                 </span>
                 <input type="checkbox" id="followNoctalia" class="switch">
             </label>
@@ -75,7 +75,8 @@
                         switches theme purely from a CSS
                         <code>@media (prefers-color-scheme: dark)</code> block cannot be steered
                         from an extension, so it follows the browser's own preference — and if that
-                        leaves it light, the engine darkens it the ordinary way.
+                        leaves it on the far side of the desktop, the engine converts it the
+                        ordinary way.
                     </em>
                 </span>
                 <input type="checkbox" id="spoofColorScheme" class="switch">
@@ -104,10 +105,11 @@
                     <span>
                         <strong>Static</strong>
                         <em>
-                            Rewrites the page's own stylesheets into a dark stylesheet adopted after
-                            them, so <code>:hover</code>, <code>::focus</code> and pseudo-elements come
-                            along. Cross-origin stylesheets are fetched through the service worker.
-                            Heavier on load, and inline styles are untouched.
+                            Rewrites the page's own stylesheets into a themed stylesheet adopted
+                            after them, so <code>:hover</code>, <code>::focus</code> and
+                            pseudo-elements come along. Cross-origin stylesheets are fetched
+                            through the service worker. Heavier on load, and inline styles are
+                            untouched.
                         </em>
                     </span>
                 </label>
@@ -118,8 +120,9 @@
                         <strong>Filter</strong>
                         <em>
                             One <code>invert(1) hue-rotate(180deg)</code> on the whole page, with
-                            media inverted back. Effectively free, crudest colours. Pages that are
-                            already dark are left alone.
+                            media inverted back. Effectively free, crudest colours. Only flips
+                            pages that are on the other side of the desktop; a page already
+                            matching it is left alone.
                         </em>
                     </span>
                 </label>

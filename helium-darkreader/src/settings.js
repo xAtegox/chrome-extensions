@@ -125,10 +125,11 @@
         return options;
     };
 
-    /* Whether the extension should be doing anything at all on this page. */
-    LD.isActive = function (options, theme) {
-        if (!options.enabled) return false;
-        if (!options.followNoctalia) return true;
-        return theme.mode === 'dark';
+    /* Whether the extension should be doing anything at all on this page.
+       Both modes are active: a dark desktop pulls light pages down to dark,
+       and a light desktop lifts dark pages to light. A page that is already on
+       the target side is left alone by the engines' own page-level check. */
+    LD.isActive = function (options) {
+        return !!options.enabled;
     };
 })(globalThis.LD || (globalThis.LD = {}));

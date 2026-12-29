@@ -1,20 +1,22 @@
 /* =========================================================
    Dark — colour maths
    =========================================================
-   Everything the engines need to turn a light page dark: parsing computed
-   colours, converting between RGB and HSL, and the three mappings that
-   decide what a colour becomes.
+   Everything the engines need to turn a page towards the desktop's mode:
+   parsing computed colours, converting between RGB and HSL, and the three
+   mappings that decide what a colour becomes.
 
-   The mappings are deliberately asymmetric:
+   The mappings are symmetric, and each one only ever moves a colour *to* the
+   target side:
 
-     * backgrounds only move *light* colours into a dark band
-     * text only moves *dark* colours into a light band
+     * backgrounds land light colours in a dark band (dark target) or dark
+       colours in a light band (light target)
+     * text does the opposite, and is then held to a readable contrast floor
      * graphics (icons, borders, shadows) invert whichever way they lean
 
-   A colour already sitting on the right side is left alone. That single rule
-   does most of the heavy lifting: a natively dark site never gets darkened
-   twice, and any element the walker has not tagged simply keeps the page's
-   own styling.
+   A colour already sitting on the target side is left alone. That single rule
+   does most of the heavy lifting: a natively dark site is never darkened
+   twice, a natively light one is never lightened, and any element the walker
+   has not tagged simply keeps the page's own styling.
    ========================================================= */
 
 (function (LD) {
@@ -147,9 +149,28 @@
         return { r: 255 - color.r, g: 255 - color.g, b: 255 - color.b, a: color.a };
     }
 
-    /* Perceptual-ish luminance, 0 (black) → 1 (white). */
+    /* Perceptual-ish luminance, 0 (black) → 1 (white). Cheap, and enough to
+       decide which side of the fence a colour is on. */
     function luminance(color) {
         return (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255;
+    }
+
+    /* WCAG relative luminance. Unlike luminance() above it linearises every
+       channel, which is what the contrast ratio is actually defined against. */
+    function relativeLuminance(color) {
+        const channel = value => {
+            const v = value / 255;
+            return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+    }
+
+    function contrastRatio(a, b) {
+        const la = relativeLuminance(a);
+        const lb = relativeLuminance(b);
+        const hi = Math.max(la, lb);
+        const lo = Math.min(la, lb);
+        return (hi + 0.05) / (lo + 0.05);
     }
 
     function rgbToHsl(r, g, b) {
@@ -205,6 +226,8 @@
         };
     }
 
+    /* ── backgrounds ──────────────────────────────────────────────────── */
+
     /* Light background → dark background. Null when the colour is already
        dark enough to leave alone. */
     function darkBackground(color, theme) {
@@ -214,7 +237,7 @@
         const [hue, saturation] = rgbToHsl(color.r, color.g, color.b);
 
         /* Whites and near-whites are by far the most common background, and
-           they are the one place where matching Noctalia exactly matters:
+           they are the one place where matching the theme exactly matters:
            the page then sits on the same surface as every other app. */
         if (saturation < 0.12 && light > 0.9) return withAlpha(theme.background, color.a);
 
@@ -226,6 +249,28 @@
         return { r: rgb.r, g: rgb.g, b: rgb.b, a: color.a };
     }
 
+    /* Dark background → light background. The mirror of darkBackground, so a
+       page that ships a dark theme can be lifted to match a light desktop;
+       null once the colour is already light, which is what stops a light page
+       being lifted a second time. */
+    function lightBackground(color, theme) {
+        const light = luminance(color);
+        if (light >= 0.5) return null;
+
+        const [hue, saturation] = rgbToHsl(color.r, color.g, color.b);
+
+        /* Blacks and near-blacks snap to the theme's light surface. */
+        if (saturation < 0.12 && light < 0.1) return withAlpha(theme.background, color.a);
+
+        /* Keeps its hue in a narrow light band, mirroring the dark band. */
+        const amount = Math.min(1, (0.5 - light) / 0.5);
+        const rgb = hslToRgb(hue, Math.min(0.5, saturation * 0.55), 0.94 - amount * 0.13);
+
+        return { r: rgb.r, g: rgb.g, b: rgb.b, a: color.a };
+    }
+
+    /* ── foregrounds ──────────────────────────────────────────────────── */
+
     /* Dark text → light text. Null when the colour is already light. */
     function darkForeground(color, theme) {
         const light = luminance(color);
@@ -234,7 +279,7 @@
         const [hue, saturation] = rgbToHsl(color.r, color.g, color.b);
 
         /* Neutral near-blacks — #000, #333, the usual body text — snap to
-           Noctalia's on_surface, so ordinary prose matches the desktop
+           the theme's on_surface, so ordinary prose matches the desktop
            exactly instead of landing a couple of levels off. */
         if (saturation < 0.12 && light < 0.25) return withAlpha(theme.text, color.a);
 
@@ -244,11 +289,86 @@
         return { r: rgb.r, g: rgb.g, b: rgb.b, a: color.a };
     }
 
+    /* Light text → dark text. The mirror of darkForeground. */
+    function lightForeground(color, theme) {
+        const light = luminance(color);
+        if (light <= 0.5) return null;
+
+        const [hue, saturation] = rgbToHsl(color.r, color.g, color.b);
+
+        /* Neutral near-whites — #fff, #eee — snap to the theme's text. */
+        if (saturation < 0.12 && light > 0.85) return withAlpha(theme.text, color.a);
+
+        const amount = Math.min(1, (light - 0.5) / 0.5);
+        const rgb = hslToRgb(hue, Math.min(1, saturation * 0.85), 0.45 - amount * 0.4);
+
+        return { r: rgb.r, g: rgb.g, b: rgb.b, a: color.a };
+    }
+
+    /* ── readability ──────────────────────────────────────────────────── */
+
+    /* The contrast ratio, in WCAG terms, that text has to clear against the
+       surface it lands on. Most text clears it by a wide margin — this only
+       rescues the muddy mid-tones, and the faint greys that were fine on the
+       page's original background, from coming out as low-contrast grey on
+       grey. */
+    const MIN_TEXT_CONTRAST = 4.5;
+
+    function readable(color, theme) {
+        const against = theme.background;
+        if (contrastRatio(color, against) >= MIN_TEXT_CONTRAST) return color;
+
+        const light = theme.mode === 'light';
+        const [hue, saturation, start] = rgbToHsl(color.r, color.g, color.b);
+        let lightness = start;
+
+        /* Walk the colour further towards white (dark target) or black (light
+           target) until it clears the floor, then give up on the extreme. */
+        for (let i = 0; i < 50; i++) {
+            lightness += light ? -0.02 : 0.02;
+            if (lightness <= 0.01 || lightness >= 0.99) break;
+
+            const rgb = hslToRgb(hue, saturation, lightness);
+            const candidate = { r: rgb.r, g: rgb.g, b: rgb.b, a: color.a };
+            if (contrastRatio(candidate, against) >= MIN_TEXT_CONTRAST) return candidate;
+        }
+
+        return light
+            ? { r: 0, g: 0, b: 0, a: color.a }
+            : { r: 255, g: 255, b: 255, a: color.a };
+    }
+
+    /* ── mode-aware entry points ──────────────────────────────────────── */
+
+    /* A colour that is already on the target side maps to null, which is what
+       leaves an author-themed page exactly as it is. */
+    function background(color, theme) {
+        return theme.mode === 'light' ? lightBackground(color, theme) : darkBackground(color, theme);
+    }
+
+    function foreground(color, theme) {
+        return theme.mode === 'light' ? lightForeground(color, theme) : darkForeground(color, theme);
+    }
+
+    /* Text is foreground() plus the readability floor. A colour already on the
+       target side is normally left alone — but if it is too faint to read on
+       the surface it now sits on (the #888 heading on what used to be white,
+       say) it is lifted just enough to clear the floor. `readable` returns the
+       same object when there is nothing to do, so that case still maps to
+       null and nothing is tagged. */
+    function text(color, theme) {
+        const mapped = foreground(color, theme);
+        if (mapped) return readable(mapped, theme);
+
+        const adjusted = readable(color, theme);
+        return adjusted === color ? null : adjusted;
+    }
+
     /* Borders, icons, SVG fills and CSS variables: we cannot tell whether the
        colour sits on a background or a foreground, so invert whichever way
        it leans. That preserves the contrast relationship the author chose. */
-    function darkGraphic(color, theme) {
-        return darkForeground(color, theme) || darkBackground(color, theme);
+    function graphic(color, theme) {
+        return foreground(color, theme) || background(color, theme);
     }
 
     /* Rewrites every colour inside a compound value — gradients, shadows,
@@ -284,10 +404,40 @@
     LD.luminance = luminance;
     LD.rgbToHsl = rgbToHsl;
     LD.hslToRgb = hslToRgb;
-    LD.darkBackground = darkBackground;
-    LD.darkForeground = darkForeground;
-    LD.darkGraphic = darkGraphic;
+    LD.relativeLuminance = relativeLuminance;
+    LD.contrastRatio = contrastRatio;
+    LD.background = background;
+    LD.foreground = foreground;
+    LD.text = text;
+    LD.graphic = graphic;
     LD.mapTokens = mapTokens;
+
+    /* ── page-level detection ─────────────────────────────────────────────
+       Consulted before an engine does any work at all: a page that is already
+       on the side the desktop wants is left completely untouched, so a
+       natively dark site is never darkened twice and a natively light one is
+       never lifted. The browser's own canvas is white, so a page with no
+       opaque background of its own counts as light. */
+
+    LD.pageBackground = function () {
+        for (const element of [document.documentElement, document.body]) {
+            if (!element) continue;
+            const colour = LD.parseAny(getComputedStyle(element).backgroundColor);
+            if (colour && colour.a >= 0.5) return colour;
+        }
+        return null;
+    };
+
+    LD.pageIsDark = function () {
+        const colour = LD.pageBackground();
+        return !!colour && luminance(colour) < 0.4;
+    };
+
+    LD.pageAlreadyTarget = function (theme) {
+        const colour = LD.pageBackground();
+        if (theme.mode === 'light') return !colour || luminance(colour) > 0.6;
+        return !!colour && luminance(colour) < 0.35;
+    };
 
     /* The extension does not follow the desktop's pywal palette. Noctalia is
        still consulted for the dark/light decision, but pages (and this UI) are

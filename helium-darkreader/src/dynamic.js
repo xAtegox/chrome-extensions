@@ -2,7 +2,7 @@
    Dark — dynamic engine (the default)
    =========================================================
    Walks the DOM and, for each element, asks what colours it *actually*
-   resolved to, then tags it with the dark equivalent:
+   resolved to, then tags it with the target-mode equivalent:
 
      <div data-ld="bg fg" style="--ld-bg: rgb(33,36,37); --ld-fg: rgb(199,200,200)">
 
@@ -16,9 +16,13 @@
    2. Before reading, our own override is stripped from the element. That is
       what keeps the whole thing self-correcting: a site that changes a colour
       later is seen changing it, instead of us reading back our own value and
-      deciding nothing happened. Elements that already resolve to dark colours
-      are simply never tagged, which is also why a natively dark site is left
-      alone.
+      deciding nothing happened. Elements that already resolve to a colour on
+      the target side are simply never tagged.
+
+   On top of that the engine checks the page as a whole first: a page already
+   on the side the desktop wants is left untouched, so a site that shipped its
+   own dark theme is never darkened again, and a natively light one is never
+   lifted.
 
    Only elements whose colours actually change are tagged, so the vast
    majority of a modern page keeps its own cascade untouched.
@@ -85,16 +89,17 @@
         : callback => setTimeout(() => callback(null), 16);
 
     function cssFor(theme, options) {
-        const parts = [RULES, ':root{color-scheme:dark!important}'];
+        const parts = [RULES, ':root{color-scheme:' + theme.mode + '!important}'];
 
         const filter = LD.filterValue(options);
         if (filter) parts.push('html{filter:' + filter + '!important}');
 
-        if (options.dimImages > 0) {
+        /* Dimming images only makes sense when we have darkened the page;
+           on a light target the author's bright images are already right. */
+        if (options.dimImages > 0 && theme.mode === 'dark') {
             const amount = (1 - (options.dimImages / 100) * 0.55).toFixed(3);
             parts.push(
-                'html[data-ld-mode="dark"] img,html[data-ld-mode="dark"] video,' +
-                'html[data-ld-mode="dark"] picture,html[data-ld-mode="dark"] svg image{' +
+                'html img,html video,html picture,html svg image{' +
                 'filter:brightness(' + amount + ')!important}'
             );
         }
@@ -117,6 +122,7 @@
         let pumping = false;
         let debounce = 0;
         let running = false;
+        let sheetApplied = false;
 
         /* ── override bookkeeping ─────────────────────────────────────── */
 
@@ -139,6 +145,23 @@
             }
         }
 
+        /* Drop every override and every queued element, leaving the page as we
+           found it. Used when the page turns out to already be on the target
+           side, and on a theme flip. */
+        function reset() {
+            clearAll();
+            dropQueues();
+        }
+
+        /* The queue half of reset(), for when there is nothing overridden to
+           undo — a skipped page can still be accumulating mutation roots. */
+        function dropQueues() {
+            pendingRoots.clear();
+            queue = [];
+            queueHead = 0;
+            queued.clear();
+        }
+
         /* ── planning ─────────────────────────────────────────────────── */
 
         function plan(element) {
@@ -157,7 +180,7 @@
             let surfaceLight = parentSurface;
 
             if (background) {
-                const mapped = LD.darkBackground(background, theme);
+                const mapped = LD.background(background, theme);
                 surfaceLight = !!mapped;
 
                 if (mapped) {
@@ -166,10 +189,10 @@
                 }
             } else if (element === document.documentElement) {
                 /* A transparent root means the browser is painting its own
-                   white canvas, so this is where the Noctalia surface goes —
-                   and it counts as a surface we darkened. Without that, every
-                   page that never sets a background would keep its dark text
-                   on the surface we just darkened for it. */
+                   canvas, so this is where the theme surface goes — and it
+                   counts as a surface we converted. Without that, every page
+                   that never sets a background would keep its own text colour
+                   on the surface we just laid down for it. */
                 attrs.push('bg');
                 vars.push([VAR + 'bg', LD.format(theme.background)]);
                 surfaceLight = true;
@@ -178,7 +201,7 @@
             /* ── gradients ────────────────────────────────────────────── */
             const image = computed.backgroundImage;
             if (image && image !== 'none') {
-                const mapped = LD.mapTokens(image, theme, LD.darkBackground);
+                const mapped = LD.mapTokens(image, theme, LD.background);
                 if (mapped) {
                     attrs.push('bgim');
                     vars.push([VAR + 'bgim', mapped]);
@@ -190,10 +213,11 @@
 
             element._ldSurface = surfaceLight;
 
-            /* On a surface we darkened, graphics invert. On a surface that was
-               already dark, only light ones move — inverting there would ring
-               every divider and icon in white. */
-            const graphic = surfaceLight ? LD.darkGraphic : LD.darkBackground;
+            /* On a surface we converted, graphics invert. On one that was
+               already on the target side, only colours leaning the other way
+               move — inverting there would ring every divider and icon the
+               wrong way. */
+            const graphic = surfaceLight ? LD.graphic : LD.background;
 
             /* ── text ─────────────────────────────────────────────────── */
             /* `_ldFg` records the colour this element's children will
@@ -214,7 +238,7 @@
 
             if (rawText !== inheritedText && surfaceLight) {
                 const text = LD.parseAny(rawText);
-                const mapped = text && LD.darkForeground(text, theme);
+                const mapped = text && LD.text(text, theme);
 
                 if (mapped) {
                     effectiveText = LD.format(mapped);
@@ -231,7 +255,7 @@
             const rawFill = computed.webkitTextFillColor;
             if (surfaceLight && rawFill && rawFill !== rawText) {
                 const fill = LD.parseAny(rawFill);
-                const mapped = fill && LD.darkForeground(fill, theme);
+                const mapped = fill && LD.text(fill, theme);
 
                 if (mapped) {
                     attrs.push('tf');
@@ -272,7 +296,7 @@
                whatever the background became. */
             if (computed.outlineStyle !== 'none' && computed.outlineWidth !== '0px') {
                 const colour = LD.parseAny(computed.outlineColor);
-                const mapped = colour && LD.darkForeground(colour, theme);
+                const mapped = colour && LD.text(colour, theme);
                 if (mapped) {
                     attrs.push('ol');
                     vars.push([VAR + 'ol', LD.format(mapped)]);
@@ -432,9 +456,61 @@
             if (replay.length) scheduleFromRecords(replay);
         }
 
+        /* The page's own side, with our overrides on <html>/<body> lifted for
+           the read. Without that, a page we have just darkened would read back
+           as already dark and the engine would tear its own work straight back
+           down. */
+        function pageTarget() {
+            const elements = [document.documentElement, document.body];
+            const lifted = [];
+
+            for (const element of elements) {
+                if (element && element._ldAttr) {
+                    lifted.push(element);
+                    element.removeAttribute(ATTR);
+                }
+            }
+
+            const target = LD.pageAlreadyTarget(theme);
+
+            for (const element of lifted) element.setAttribute(ATTR, element._ldAttr);
+
+            return target;
+        }
+
+        /* Refresh the shared stylesheet, and report whether this page is one we
+           should be leaving alone. A page already on the target side — a
+           natively dark site while the desktop is dark, a light one while it
+           is light — gets an empty sheet and no overrides at all, which is
+           what stops it being pushed any further in the direction it is
+           already going. */
+        function syncSheet(force) {
+            if (pageTarget()) {
+                if (sheetApplied || force) {
+                    reset();
+                    host.setCss('');
+                    sheetApplied = false;
+                } else {
+                    /* Nothing overridden, but a busy page we are ignoring can
+                       still be piling up mutation roots. */
+                    dropQueues();
+                }
+                return true;
+            }
+
+            if (!sheetApplied || force) {
+                host.setCss(cssFor(theme, options));
+                sheetApplied = true;
+            }
+
+            return false;
+        }
+
         function pump(deadline) {
             pumping = false;
             if (!running) return;
+
+            if (syncSheet(false)) return;
 
             if (pendingRoots.size) {
                 const elements = new Set();
@@ -518,7 +594,6 @@
             running = true;
 
             host.adopt(document);
-            host.setCss(cssFor(theme, options));
             observe(document);
 
             /* A shadow root attached by script does not touch the light DOM,
@@ -526,6 +601,14 @@
                patches Element.attachShadow and announces it instead. */
             document.addEventListener('ld-shadow', onShadowAttached, true);
 
+            refresh();
+        }
+
+        /* Point the stylesheet and the pump at the current theme, without
+           losing the observers — this is what runs on every settings change
+           and on a Noctalia mode flip. */
+        function refresh() {
+            if (syncSheet(true)) return;
             schedule(document, true);
         }
 
@@ -534,16 +617,13 @@
             theme = nextTheme;
             options = nextOptions;
 
-            host.setCss(cssFor(theme, options));
-
             /* Only the theme actually changes what the walker computes; the
                sliders live entirely in the stylesheet. */
+            if (themeChanged) reset();
+
+            refresh();
+
             if (themeChanged) {
-                clearAll();
-                queue = [];
-                queueHead = 0;
-                queued.clear();
-                schedule(document, true);
                 for (const shadow of shadowRoots) schedule(shadow, true);
             }
         }
@@ -561,17 +641,13 @@
             for (const observer of observers.values()) observer.disconnect();
             observers.clear();
 
-            clearAll();
+            reset();
+            sheetApplied = false;
 
             for (const shadow of shadowRoots) host.release(shadow);
             shadowRoots.clear();
             host.release(document);
             host.destroy();
-
-            pendingRoots.clear();
-            queue = [];
-            queueHead = 0;
-            queued.clear();
         }
 
         return { apply, update, remove };

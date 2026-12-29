@@ -2,8 +2,8 @@
    Dark — static engine
    =========================================================
    Rewrites the page's own stylesheets instead of the DOM: every rule that
-   mentions a colour is re-emitted with the dark equivalent, in a stylesheet
-   adopted *after* the page's own.
+   mentions a colour is re-emitted with the target-mode equivalent, in a
+   stylesheet adopted *after* the page's own.
 
    That ordering matters. Because the rewritten rules keep the original
    selectors and carry no !important, the cascade behaves exactly as the
@@ -30,23 +30,23 @@
             property === 'text-decoration-color' || property === 'accent-color' ||
             property === 'box-shadow' || property === 'text-shadow' ||
             property === 'outline' || property.startsWith('outline-')) {
-            return LD.darkForeground;
+            return LD.text;
         }
 
         if (property === 'fill' || property === 'stroke' ||
             property === '-webkit-text-stroke-color') {
-            return LD.darkGraphic;
+            return LD.graphic;
         }
 
         /* Custom properties are used for both backgrounds and text, so the
            only safe guess is "invert whichever way it leans". */
-        if (property.startsWith('--')) return LD.darkGraphic;
+        if (property.startsWith('--')) return LD.graphic;
 
         if (property === 'background' || property.startsWith('background-') ||
             property === 'border' || property.startsWith('border-') ||
             property.startsWith('column-rule') ||
             property === 'scrollbar-color' || property === 'scrollbar-thumb-color') {
-            return LD.darkBackground;
+            return LD.background;
         }
 
         return null;
@@ -176,25 +176,50 @@
         /* ── building ─────────────────────────────────────────────────── */
 
         function documentCss() {
-            const parts = [':root{color-scheme:dark!important}'];
+            const parts = [':root{color-scheme:' + theme.mode + '!important}'];
 
             const filter = LD.filterValue(options);
             if (filter) parts.push('html{filter:' + filter + '!important}');
 
-            if (options.dimImages > 0) {
+            if (options.dimImages > 0 && theme.mode === 'dark') {
                 const amount = (1 - (options.dimImages / 100) * 0.55).toFixed(3);
-                parts.push('html[data-ld-mode="dark"] img,html[data-ld-mode="dark"] video,' +
-                    'html[data-ld-mode="dark"] picture{filter:brightness(' + amount +
-                    ')!important}');
+                parts.push('html img,html video,html picture{' +
+                    'filter:brightness(' + amount + ')!important}');
             }
 
             return parts.join('\n');
+        }
+
+        /* The page's own side, with our rewritten stylesheet suspended for the
+           read — otherwise a page we have just lifted reads back as already
+           light (or already dark) and the engine would undo itself. Suspending
+           and restoring happen in the same task, so nothing paints unstyled. */
+        function pageTarget() {
+            const host = hosts.get(document);
+            if (!host) return LD.pageAlreadyTarget(theme);
+
+            const css = host.getCss();
+            host.setCss('');
+            const target = LD.pageAlreadyTarget(theme);
+            host.setCss(css);
+
+            return target;
         }
 
         async function build() {
             if (!running) return;
 
             const mine = ++generation;
+
+            /* A page already on the target side is left exactly as the author
+               made it — dark sites are not darkened twice, light ones are not
+               lifted. The observer still runs, so a site that flips its own
+               theme is picked up on the next build. */
+            if (pageTarget()) {
+                for (const host of hosts.values()) host.setCss('');
+                return;
+            }
+
             const units = [];
             const jobs = [];
 

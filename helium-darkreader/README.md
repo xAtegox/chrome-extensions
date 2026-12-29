@@ -1,12 +1,14 @@
 # Dark
 
-Dark Reader-style dark mode for Helium (and any Chromium browser), with the
-light/dark decision made by **Noctalia** instead of by the browser.
+Dark Reader-style dark/light theming for Helium (and any Chromium browser),
+with the light/dark decision made by **Noctalia** instead of by the browser.
 
-When Noctalia is in dark mode, pages are darkened. When it is in light mode,
-the extension stays completely out of the way — no stylesheet, no DOM
-touching, nothing. Flip the desktop theme and every open tab follows within a
-couple of seconds, without a reload.
+The extension moves pages towards the desktop. When Noctalia is in dark mode,
+light pages are darkened; when it is in light mode, dark pages are lightened.
+A page already on the side the desktop is on is left completely alone — no
+stylesheet, no DOM touching, nothing — so a natively dark site is never
+darkened twice and a natively light one is never lifted. Flip the desktop
+theme and every open tab follows within a couple of seconds, without a reload.
 
 It is written from scratch, not a repackaged Dark Reader, and is built around
 one rule: **do as little work as possible, and only on the elements that
@@ -28,9 +30,10 @@ chrome-extension://…/noctalia-theme.conf        ← fetched by the extension
 ```
 
 The extension reads **only the `mode` line** from it. Noctalia still decides
-whether pages are darkened, but the palette in the file is ignored: pages are
-painted with the extension's own neutral dark surface (`color.js`), so a
-darkened page looks the same whatever wallpaper produced the current theme.
+which way pages are moved, but the palette in the file is ignored: pages are
+painted with the extension's own neutral dark or light surface (`color.js`),
+so a converted page looks the same whatever wallpaper produced the current
+theme.
 (Other extensions — helium-search, helium-vim, helium-deny — do read the
 palette, which is why the hook script still writes it.)
 
@@ -86,11 +89,17 @@ to*, then tags it:
 
 and one shared stylesheet turns those variables back into real properties.
 Only elements whose colours change are tagged, so most of a modern page keeps
-its own cascade untouched. Five things make it cheap:
+its own cascade untouched. Six things make it cheap:
 
 * **Batched reads and writes.** Every element in a batch is read before
   anything is written, so a page costs one style recalculation per batch
   instead of one per element.
+* **The page is checked first.** Before any of this the engine asks what the
+  page's own background is. If the page is already dark on a dark desktop (or
+  already light on a light one) the whole thing is skipped and the page keeps
+  its stylesheet. That is what stops a site that shipped its own dark theme
+  from being darkened a second time, and a site that is already light from
+  being lifted.
 * **Inheritance is not recomputed.** A child that resolved to the same colour
   as its parent's *effective* colour — the override when there is one — is
   already covered by the parent and is skipped entirely. Comparing against the
@@ -100,11 +109,11 @@ its own cascade untouched. Five things make it cheap:
 * **The override is stripped before each read.** This is what makes it
   self-correcting: a site that changes a colour later is *seen* changing it,
   instead of us reading back our own value and deciding nothing happened. It is
-  also why an element that already resolves to a dark colour is never tagged —
-  which is how a natively dark site is left alone.
-* **Work is scoped to the surface.** Text is only lightened, and graphics only
-  inverted, on a surface the engine actually darkened. On a page that was
-  already dark nothing is touched at all.
+  also why an element that already resolves to a colour on the target side is
+  never tagged.
+* **Work is scoped to the surface.** Text is only moved, and graphics only
+  inverted, on a surface the engine actually converted. On a surface that was
+  already on the target side nothing is touched.
 * **Idle scheduling.** Work runs in ~5 ms chunks inside `requestIdleCallback`,
   debounced 60 ms behind DOM mutations.
 
@@ -113,7 +122,7 @@ Its blind spot is anything the DOM walker cannot see: `:hover`, `:focus`,
 
 ### Static
 
-Rewrites the page's own stylesheets into a dark stylesheet, adopted *after*
+Rewrites the page's own stylesheets into a themed stylesheet, adopted *after*
 them. Because the rewritten rules keep the original selectors and carry no
 `!important`, the cascade behaves exactly as the author intended — a more
 specific page rule still wins, and so does a page rule that is already
@@ -124,19 +133,25 @@ What it buys is fidelity for everything dynamic mode misses: `:hover`,
 read from the page, so they are fetched through the service worker and
 rewritten the same way.
 
+Like dynamic mode, it checks the page first and emits nothing at all when the
+page is already on the target side.
+
 Its limits: it only sees stylesheets, so inline `style` attributes are
 untouched, and it has to parse every rule on the page.
 
 ### Filter
 
 One `invert(1) hue-rotate(180deg)` on `<html>`, then the same filter again on
-every media element so photographs and video come back the right way up. The
-background is pre-inverted, so the page lands on the extension's neutral dark
-surface rather than on black.
+every media element so photographs and video come back the right way up. On a
+dark desktop the background is pre-inverted so the page lands on the
+extension's neutral dark surface rather than on black; on a light desktop the
+invert lifts a dark page instead.
 
 Effectively free — no DOM walking, no style recalculation — and the crudest
 result: brand colours shift, and background images set from a class rather than
-an inline style get inverted with everything else.
+an inline style get inverted with everything else. It only ever flips a page
+that is on the *other* side of the desktop, so an already-dark page is left
+alone on a dark desktop and an already-light one on a light desktop.
 
 ---
 
@@ -148,13 +163,16 @@ gradients and SVG:
 | | Dynamic | Static |
 | --- | --- | --- |
 | Light page | 81 ms of CPU, worst batch 4.2 ms, ~12,000 elements tagged | full stylesheet parse |
-| Already-dark page | 60 ms of CPU, **0 elements tagged** | — |
+| Already-dark page | short-circuited by the page check — no walk at all | — |
 
 The dynamic engine's work is spread across idle callbacks, so no single task
-comes close to the 50 ms long-task threshold — the page never janks. The
-adjustment sliders are a `filter` on `<html>` and are omitted entirely at their
-defaults, because even a no-op filter would promote the whole page onto its own
-compositing layer.
+comes close to the 50 ms long-task threshold — the page never janks. The page
+check costs two `getComputedStyle` reads (with the engine's own overrides
+lifted for the measurement) and runs before a single element is walked, so a
+page already on the target side costs essentially nothing, in either
+direction. The adjustment sliders are a `filter` on `<html>` and are omitted
+entirely at their defaults, because even a no-op filter would promote the whole
+page onto its own compositing layer.
 
 ## Known limitations
 
@@ -167,18 +185,25 @@ compositing layer.
   its theme in JS follows Noctalia. A site that picks its theme purely from a
   CSS `@media (prefers-color-scheme: dark)` block cannot be steered from an
   extension at all — it follows the browser's own preference. If that leaves it
-  light, the engine darkens it the ordinary way.
-* **The extension only ever darkens.** A page that is already dark is left
-  alone; on a light desktop nothing is lightened either. That is intentional —
-  it is what "do as little as possible" means — but it does mean a site with a
-  dark theme stays dark while the rest of the desktop is light.
+  on the far side of the desktop, the engine converts it the ordinary way.
+* **Both directions, never twice.** On a dark desktop the extension darkens
+  light pages and leaves dark ones alone; on a light desktop it lightens dark
+  pages and leaves light ones alone. Either way a page already matching the
+  desktop is untouched, so a site with a dark theme is not darkened again on a
+  dark desktop — and is lifted to light, rather than left dark, on a light one.
+  Switching **Follow Noctalia** off disables the light direction and keeps
+  darkening whatever the desktop does.
 * **Mid-tone surfaces are left where the author put them.** A colour is only
   moved when it is clearly on one side or the other, so a `#777` background
   stays `#777` and its black text stays black — which is 6.8:1, perfectly
-  readable. Lightening that text instead would have put it at 2.7:1. Text is
-  only lightened on a surface the engine actually darkened, and graphics are
-  only inverted on one too; on an already-dark page, inverting would ring every
-  divider and icon in white.
+  readable. Moving that text instead would have put it at 2.7:1. Text is only
+  moved, and graphics only inverted, on a surface the engine actually
+  converted.
+* **Text is held to a contrast floor.** Mapped text is checked against the
+  surface it lands on and pushed towards white (dark target) or black (light
+  target) until it clears WCAG AA's 4.5:1. Most text already passes by a wide
+  margin; this only rescues the muddy mid-tones that would otherwise come out
+  as low-contrast grey on grey.
 * **Static mode ignores inline styles** (that is dynamic mode's job).
 * **Closed shadow roots** (`attachShadow({mode: 'closed'})`) cannot be reached.
 

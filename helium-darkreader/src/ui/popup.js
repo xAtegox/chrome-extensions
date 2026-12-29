@@ -71,11 +71,13 @@
         const notes = [];
         if (settings.followNoctalia) {
             notes.push(theme.mode === 'dark'
-                ? 'Noctalia is dark, so pages are darkened.'
-                : 'Noctalia is light, so pages are left alone.');
+                ? 'Noctalia is dark: light pages are darkened, dark ones left alone.'
+                : 'Noctalia is light: dark pages are lightened, light ones left alone.');
+        } else {
+            notes.push('Always dark: pages are darkened whatever Noctalia does.');
         }
         if (!settings.enabled) notes.push('Switched off everywhere.');
-        else if (!LD.isActive(LD.resolveSite(settings, host), theme)) notes.push('Inactive here.');
+        else if (!LD.isActive(LD.resolveSite(settings, host))) notes.push('Inactive here.');
 
         $('site-hint').textContent = notes.join(' ');
 

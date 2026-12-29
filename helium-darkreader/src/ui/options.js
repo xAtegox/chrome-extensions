@@ -62,8 +62,8 @@
 
     function renderStatus() {
         $('status-mode').textContent = theme.mode === 'dark'
-            ? 'Noctalia is in dark mode, so pages are darkened.'
-            : 'Noctalia is in light mode, so pages are left alone.';
+            ? 'Noctalia is in dark mode, so light pages are darkened.'
+            : 'Noctalia is in light mode, so dark pages are lightened.';
 
         $('status-colours').textContent = [
             ['surface', theme.background],
@@ -82,7 +82,7 @@
         const warning = $('theme-warning');
         const idle = settings.followNoctalia && theme.mode === 'light';
         warning.textContent = idle
-            ? 'Following Noctalia is on and Noctalia is light, so nothing is darkened right now.'
+            ? 'Noctalia is light: pages that ship their own dark theme are lightened to match, light pages are left alone.'
             : '';
         warning.classList.toggle('warn', idle);
     }
